@@ -190,6 +190,18 @@ def fmt_span(start: date, end: date) -> str:
     return f"{fmt_day(start)} {start.year}–{fmt_day(end)} {end.year}"
 
 
+def fmt_duration(minutes: int) -> str:
+    days, rem = divmod(int(minutes), 24 * 60)
+    hours, mins = divmod(rem, 60)
+    parts = []
+    if days:
+        parts.append(f"{days} day" if days == 1 else f"{days} days")
+    if days or hours:
+        parts.append(f"{hours} hour" if hours == 1 else f"{hours} hours")
+    parts.append(f"{mins} minute" if mins == 1 else f"{mins} minutes")
+    return " ".join(parts)
+
+
 def group_dates(days: list[date]) -> str:
     if not days:
         return "none"
@@ -218,9 +230,14 @@ def date_ticks(ax, daily: list[dict]) -> None:
     ax.xaxis.set_major_locator(mdates.DayLocator(interval=interval))
 
 
-def longest_above(readings: dict[datetime, float], threshold: float) -> dict | None:
-    """Longest run strictly above threshold. Gaps over 20 minutes break the run."""
+def longest_run(
+    readings: dict[datetime, float], threshold: float, *, above: bool = True
+) -> dict | None:
+    """Longest run strictly above (or below) threshold. Gaps over 20 minutes break the run."""
     best: dict | None = None
+
+    def keep(value: float) -> bool:
+        return value > threshold if above else value < threshold
 
     def consider(start: datetime | None, end: datetime | None, low: float, high: float) -> None:
         nonlocal best
@@ -235,7 +252,7 @@ def longest_above(readings: dict[datetime, float], threshold: float) -> dict | N
         start = end = None
         low = high = 0.0
         for ts, value in block:
-            if value > threshold:
+            if keep(value):
                 if start is None:
                     start = ts
                     low = high = value
@@ -303,7 +320,8 @@ def build_story(
         "partial": partial,
         "early": early,
         "recent": recent,
-        "high": longest_above(readings, RANGE_HI),
+        "high": longest_run(readings, RANGE_HI),
+        "low": longest_run(readings, RANGE_HI, above=False),
         "nadir": nadir,
         "nadir_ts": nadir_ts,
         "peak": max(readings.values()),
@@ -747,14 +765,24 @@ def stats_html(story: dict) -> str:
     first = story["first"]
     anchor = story["anchor"]
     high = story["high"]
+    low = story["low"]
     if high is None:
         streak = "—"
         streak_label = "longest streak &gt;180"
     else:
-        streak = f"{high['minutes'] // 60} hours"
+        streak = fmt_duration(high["minutes"])
         streak_label = (
             "longest streak &gt;180, "
             + fmt_span(high["start"].date(), high["end"].date())
+        )
+    if low is None:
+        under = "—"
+        under_label = "longest streak under 180"
+    else:
+        under = fmt_duration(low["minutes"])
+        under_label = (
+            "longest streak under 180, "
+            + fmt_span(low["start"].date(), low["end"].date())
         )
     cards = [
         (
@@ -765,10 +793,7 @@ def stats_html(story: dict) -> str:
             f"{gmi(first['mean']):.1f}% → {gmi(anchor['mean']):.1f}%",
             "GMI from those daily means",
         ),
-        (
-            f"{first['tir']:.0f}% → {anchor['tir']:.0f}%",
-            "time in 70–180",
-        ),
+        (under, under_label),
         (streak, streak_label),
     ]
     return "\n".join(
