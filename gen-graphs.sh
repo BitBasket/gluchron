@@ -3,8 +3,9 @@
 # Regenerate the GluChron trend graphs in public/graphs/.
 #
 # On first run this creates a local Python virtualenv, installs matplotlib
-# and numpy into it, then delegates to bin/render-trend-graphs.py. Any
-# arguments are passed straight through, so the usual invocations work:
+# and numpy into it, delegates to bin/render-trend-graphs.py, and finally
+# publishes public/graphs/ to the live host with rsync. Any arguments are
+# passed straight through to the renderer, so the usual invocations work:
 #
 #   ./gen-graphs.sh
 #   ./gen-graphs.sh glucose.csv --tz-offset 2 --out public/graphs-winter
@@ -48,4 +49,8 @@ if ! "$venv/bin/python" -c 'import matplotlib, numpy' >/dev/null 2>&1; then
     "$venv/bin/python" -m pip install matplotlib numpy
 fi
 
-exec "$venv/bin/python" "$renderer" "$@"
+"$venv/bin/python" "$renderer" "$@"
+
+# Publish the refreshed graphs to the live host.
+rsync -aP "$repo_root/public/graphs/"* \
+    zpf.io:/var/www/mycgm.bitbasket.co/current/public/graphs/
