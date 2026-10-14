@@ -6,15 +6,33 @@
 # and numpy into it, then delegates to bin/render-trend-graphs.py. Any
 # arguments are passed straight through, so the usual invocations work:
 #
-#   bin/gen-graphs.sh
-#   bin/gen-graphs.sh glucose.csv --tz-offset 2 --out public/graphs-winter
+#   ./gen-graphs.sh
+#   ./gen-graphs.sh glucose.csv --tz-offset 2 --out public/graphs-winter
 #
 # Override the venv location with GLUCHRON_PLOTS_VENV, or the interpreter
 # used to build it with PYTHON.
 
 set -euo pipefail
 
-repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+# Locate the GluChron root whether this script lives at the repo root or in
+# bin/: it is the directory containing bin/render-trend-graphs.py.
+repo_root=""
+dir="$script_dir"
+while [[ "$dir" != "/" ]]; do
+    if [[ -f "$dir/bin/render-trend-graphs.py" ]]; then
+        repo_root="$dir"
+        break
+    fi
+    dir="$(dirname -- "$dir")"
+done
+
+if [[ -z "$repo_root" ]]; then
+    echo "error: cannot find bin/render-trend-graphs.py above $script_dir" >&2
+    exit 1
+fi
+
 renderer="$repo_root/bin/render-trend-graphs.py"
 venv="${GLUCHRON_PLOTS_VENV:-$repo_root/.venv-plots}"
 python_bin="${PYTHON:-python3}"
