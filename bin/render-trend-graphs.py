@@ -656,6 +656,69 @@ def plot_clock(readings: dict[datetime, float], offset: timedelta, story: dict, 
     return save(fig, out, "04-early-vs-recent-clock")
 
 
+def plot_gmi(daily: list[dict], story: dict, out: Path) -> list[Path]:
+    width, _height = fig_size(daily, 8.6)
+    fig, (ax1, ax2) = plt.subplots(
+        2, 1, figsize=(width, 8.6), sharex=True, gridspec_kw={"height_ratios": [1.25, 1]}
+    )
+    xs = [d["dt"] for d in daily]
+    means = [d["mean"] for d in daily]
+    gmis = [gmi(mean) for mean in means]
+
+    # GMI is the lab-A1c equivalent of the mean; sub-7% is the usual goal.
+    ax1.axhspan(4.0, 7.0, color=GREEN, alpha=0.10, zorder=0)
+    ax1.axhline(7.0, color=GREEN, lw=1.0, ls="--", alpha=0.8)
+    ax1.plot(xs, gmis, color=MUTED, lw=1.0, marker="o", ms=3, alpha=0.55, label="Daily GMI")
+    roll = []
+    for i in range(len(means)):
+        lo = max(0, i - 3)
+        hi = min(len(means), i + 4)
+        roll.append(gmi(statistics.fmean(means[lo:hi])))
+    ax1.plot(xs, roll, color=INK, lw=2.6, label="7-day GMI")
+    ax1.set_ylim(4.0, max(12.0, max(gmis) + 0.6))
+    ax1.set_xlim(xs[0] - timedelta(hours=12), xs[-1] + timedelta(hours=18))
+    ax1.set_ylabel("GMI / A1c estimate (%)")
+    ax1.set_title(
+        f"Estimated GMI {gmi(story['first']['mean']):.1f}% to "
+        f"{gmi(story['anchor']['mean']):.1f}%"
+    )
+    ax1.grid(True, axis="y")
+    ax1.legend(loc="upper right", framealpha=0.95)
+    ax1.text(
+        0.015,
+        0.06,
+        "target < 7%",
+        transform=ax1.transAxes,
+        color=GREEN,
+        fontsize=9,
+        va="bottom",
+    )
+
+    xnum = mdates.date2num(xs)
+    tbr = [d["tbr"] for d in daily]
+    ax2.bar(xnum, tbr, width=0.8, color=BAD, label="Time below 70")
+    ax2.axhline(4.0, color=YELLOW, lw=1.0, ls="--", alpha=0.85)
+    ax2.text(0.012, 4.6, "4% target", transform=ax2.get_yaxis_transform(),
+             color=YELLOW, fontsize=9, va="bottom")
+    ax2.set_ylim(0, max(20.0, max(tbr) + 5))
+    ax2.set_ylabel("% of samples below 70")
+    ax2.grid(True, axis="y")
+    ax2.legend(loc="upper right", framealpha=0.95)
+
+    fig.subplots_adjust(hspace=0.24, top=0.93)
+    date_ticks(ax2, daily)
+    fig.autofmt_xdate(rotation=40, ha="right")
+    fig.text(
+        0.01,
+        0.01,
+        period_note(story)
+        + " · GMI = 3.31 + 0.02392 × daily mean · lower panel is hypoglycemia risk",
+        color=MUTED,
+        fontsize=8,
+    )
+    return save(fig, out, "05-gmi-trend")
+
+
 def plot_story(daily: list[dict], story: dict, out: Path) -> list[Path]:
     width, _height = fig_size(daily, 9.2)
     fig, (ax1, ax2) = plt.subplots(
@@ -870,6 +933,27 @@ def clock_caption(story: dict) -> str:
     )
 
 
+def gmi_caption(story: dict) -> str:
+    first = gmi(story["first"]["mean"])
+    anchor = gmi(story["anchor"]["mean"])
+    parts = [
+        f"Estimated GMI fell from {first:.1f}% to {anchor:.1f}%. "
+        "GMI is the lab-A1c equivalent of the daily mean (3.31 + 0.02392 × mean); "
+        "sub-7% is the usual goal."
+    ]
+    if story["hypo_days"]:
+        parts.append(
+            "The lower panel is daily time below 70, which shows on "
+            f"{group_dates([row['date'] for row in story['hypo_days']])}."
+        )
+    else:
+        parts.append("The lower panel is daily time below 70; none so far.")
+    parts.append(
+        "As the mean falls, watch this edge — trading highs for lows is the main risk of tightening control."
+    )
+    return " ".join(parts)
+
+
 def write_index(out: Path, generated: list[tuple[str, str, str]], story: dict) -> Path:
     cards = []
     for stem, title, caption in generated:
@@ -1005,6 +1089,7 @@ def main() -> None:
     written += plot_time_in_range(daily, story, args.out)
     written += plot_trace(readings, daily, story, args.out)
     written += plot_clock(readings, offset, story, args.out)
+    written += plot_gmi(daily, story, args.out)
 
     window = fmt_span(story["first"]["date"], story["last"]["date"])
     index = write_index(
@@ -1034,6 +1119,11 @@ def main() -> None:
                 "04-early-vs-recent-clock",
                 "Clock-day early versus recent",
                 clock_caption(story),
+            ),
+            (
+                "05-gmi-trend",
+                "Estimated GMI and time below 70",
+                gmi_caption(story),
             ),
         ],
         story,
