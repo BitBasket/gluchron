@@ -16,6 +16,8 @@
 /gluchron.history.json
 /history.json
 /coverage/
+# Virtualenv created by bin/gen-graphs.sh for the matplotlib renderer.
+/.venv-plots/
 /.phpunit.cache
 /phpunit.result.cache
 # Engine PWA is linked from vendor/bitbasket/gluchron-core/pwa by bin/link-pwa.php
