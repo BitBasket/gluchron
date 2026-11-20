@@ -88,19 +88,19 @@
   <main>
     <h1>My GluChron</h1>
     <p class="lede">
-      19 August through 14 October 2026. Dense minute-grid from <code>glucose.csv</code>, local time UTC+3. Daily bars use UTC calendar days. Overnight medians use 02:00–06:00 local. Early days are sparse LibreLink samples; denser readings begin 2 September. No glucose-lowering medication. 14 Oct is partial, through 10:09 local.
+      19 August through 20 November 2026. Dense minute-grid from <code>glucose.csv</code>, local time UTC+3. Daily bars use UTC calendar days. Overnight medians use 02:00–06:00 local. Early days are sparse LibreLink samples; denser readings begin 2 September. No glucose-lowering medication.
     </p>
     <div class="stats">
-      <div class="stat"><b>308 → 118</b><span>daily mean, 19 Aug → 11 Oct</span></div>
-      <div class="stat"><b>10.7% → 6.1%</b><span>GMI from those daily means</span></div>
-      <div class="stat"><b>2 days 0 hours 39 minutes</b><span>longest streak under 180, 10–12 Oct</span></div>
+      <div class="stat"><b>308 → 150</b><span>daily mean, 19 Aug → 20 Nov</span></div>
+      <div class="stat"><b>10.7% → 6.9%</b><span>GMI from those daily means</span></div>
+      <div class="stat"><b>3 days 21 hours 4 minutes</b><span>longest streak under 180, 14–18 Oct</span></div>
       <div class="stat"><b>4 days 17 hours 29 minutes</b><span>longest streak &gt;180, 21–25 Aug</span></div>
     </div>
     
     <figure>
-      <img src="00-thirty-day-change.svg" alt="The change, 19 Aug–14 Oct">
+      <img src="00-thirty-day-change.svg" alt="The change, 19 Aug–20 Nov">
       <figcaption>
-        <strong>The change, 19 Aug–14 Oct</strong>
+        <strong>The change, 19 Aug–20 Nov</strong>
         Daily mean and overnight median on top; stacked time-in-range below. GMI uses 3.31 + 0.02392 × mean.
       </figcaption>
     </figure>
@@ -108,14 +108,14 @@
       <img src="01-daily-mean-overnight.svg" alt="Daily mean, median, and overnight floor">
       <figcaption>
         <strong>Daily mean, median, and overnight floor</strong>
-        Overnight medians averaged 296 in 19–25 Aug and 122 in 5–11 Oct. All-day means averaged 288 and 131. 30 Sep rebounds to a daily mean of 245. Readings below 70 fall on 19–20 Sep, 7 Oct, 9–10 Oct, 12 Oct, 14 Oct. The lowest value is 52. Endpoint stats use the last day with at least 70% of minutes filled, 11 Oct.
+        Overnight medians averaged 296 in 19–25 Aug and 171 in 14–20 Nov. All-day means averaged 288 and 167. 30 Sep rebounds to a daily mean of 245. Readings below 70 fall on 19–20 Sep, 7 Oct, 9–10 Oct, 12 Oct, 14 Oct, 16–20 Oct. The lowest value is 52. Endpoint stats use the last day with at least 70% of minutes filled, 20 Nov.
       </figcaption>
     </figure>
     <figure>
       <img src="02-time-in-range.svg" alt="Time in range by day">
       <figcaption>
         <strong>Time in range by day</strong>
-        Orange is time above 250, yellow 181–250, green 70–180, dark red below 70. 5–11 Oct is mostly 70–180. Time below 70 shows on 19–20 Sep, 7 Oct, 9–10 Oct, 12 Oct, 14 Oct.
+        Orange is time above 250, yellow 181–250, green 70–180, dark red below 70. Time below 70 shows on 19–20 Sep, 7 Oct, 9–10 Oct, 12 Oct, 14 Oct, 16–20 Oct.
       </figcaption>
     </figure>
     <figure>
@@ -129,18 +129,19 @@
       <img src="04-early-vs-recent-clock.svg" alt="Clock-day early versus recent">
       <figcaption>
         <strong>Clock-day early versus recent</strong>
-        Hour-of-day median and IQR for 19–25 Aug versus 5–11 Oct. 19–25 Aug is sparse LibreLink history; 5–11 Oct is the latest week of filled days.
+        Hour-of-day median and IQR for 19–25 Aug versus 14–20 Nov. 19–25 Aug is sparse LibreLink history; 14–20 Nov is the latest week of filled days.
       </figcaption>
     </figure>
     <figure>
       <img src="05-gmi-trend.svg" alt="Estimated GMI and time below 70">
       <figcaption>
         <strong>Estimated GMI and time below 70</strong>
-        Estimated GMI fell from 10.7% to 6.1%. GMI is the lab-A1c equivalent of the daily mean (3.31 + 0.02392 × mean); sub-7% is the usual goal. The lower panel is daily time below 70, which shows on 19–20 Sep, 7 Oct, 9–10 Oct, 12 Oct, 14 Oct. As the mean falls, watch this edge — trading highs for lows is the main risk of tightening control.
+        Estimated GMI fell from 10.7% to 6.9%. GMI is the lab-A1c equivalent of the daily mean (3.31 + 0.02392 × mean); sub-7% is the usual goal. The lower panel is daily time below 70, which shows on 19–20 Sep, 7 Oct, 9–10 Oct, 12 Oct, 14 Oct, 16–20 Oct. As the mean falls, watch this edge — trading highs for lows is the main risk of tightening control.
       </figcaption>
     </figure>
-    <p class="lede">PNG copies sit next to each SVG. Regenerate with
-      <code>bin/render-trend-graphs.py</code>.</p>
+    <p class="lede">PNG copies sit next to each SVG, and
+      <a href="index.webp">index.webp</a> combines the full page as a single image.
+      Regenerate with <code>bin/render-trend-graphs.py</code>.</p>
   </main>
 </body>
 </html>

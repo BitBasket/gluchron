@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import html as html_lib
 import math
 import statistics
 import sys
@@ -13,11 +14,13 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 try:
+    import matplotlib
     import matplotlib.dates as mdates
     import matplotlib.pyplot as plt
     import numpy as np
     from matplotlib.collections import LineCollection
     from matplotlib.colors import BoundaryNorm, ListedColormap
+    from PIL import Image, ImageDraw, ImageFont
 except ImportError as exc:
     raise SystemExit(
         "matplotlib and numpy are required. Example:\n"
@@ -805,7 +808,7 @@ def plot_story(daily: list[dict], story: dict, out: Path) -> list[Path]:
     return save(fig, out, "00-thirty-day-change")
 
 
-def lede_html(story: dict) -> str:
+def lede_text(story: dict) -> str:
     first = story["first"]["date"]
     last = story["last"]["date"]
     live = story["live"]["date"]
@@ -815,7 +818,7 @@ def lede_html(story: dict) -> str:
         partial = f" {fmt_day(story['partial']['date'])} is partial, through {end:%H:%M} local."
     return (
         f"{first.day} {first.strftime('%B')} through {last.day} {last.strftime('%B %Y')}. "
-        "Dense minute-grid from <code>glucose.csv</code>, "
+        "Dense minute-grid from glucose.csv, "
         f"local time UTC+{story['tz_hours']:g}. "
         "Daily bars use UTC calendar days. Overnight medians use 02:00–06:00 local. "
         f"Early days are sparse LibreLink samples; denser readings begin {live.day} {live.strftime('%B')}. "
@@ -824,18 +827,24 @@ def lede_html(story: dict) -> str:
     )
 
 
-def stats_html(story: dict) -> str:
+def lede_html(story: dict) -> str:
+    return html_lib.escape(lede_text(story)).replace(
+        "glucose.csv", "<code>glucose.csv</code>"
+    )
+
+
+def stat_cards(story: dict) -> list[tuple[str, str]]:
     first = story["first"]
     anchor = story["anchor"]
     high = story["high"]
     low = story["low"]
     if high is None:
         streak = "—"
-        streak_label = "longest streak &gt;180"
+        streak_label = "longest streak >180"
     else:
         streak = fmt_duration(high["minutes"])
         streak_label = (
-            "longest streak &gt;180, "
+            "longest streak >180, "
             + fmt_span(high["start"].date(), high["end"].date())
         )
     if low is None:
@@ -847,7 +856,7 @@ def stats_html(story: dict) -> str:
             "longest streak under 180, "
             + fmt_span(low["start"].date(), low["end"].date())
         )
-    cards = [
+    return [
         (
             f"{first['mean']:.0f} → {anchor['mean']:.0f}",
             f"daily mean, {fmt_day(first['date'])} → {fmt_day(anchor['date'])}",
@@ -859,9 +868,12 @@ def stats_html(story: dict) -> str:
         (under, under_label),
         (streak, streak_label),
     ]
+
+
+def stats_html(story: dict) -> str:
     return "\n".join(
-        f'      <div class="stat"><b>{value}</b><span>{label}</span></div>'
-        for value, label in cards
+        f'      <div class="stat"><b>{html_lib.escape(value)}</b><span>{html_lib.escape(label)}</span></div>'
+        for value, label in stat_cards(story)
     )
 
 
@@ -1063,14 +1075,190 @@ def write_index(out: Path, generated: list[tuple[str, str, str]], story: dict) -
 {stats_html(story)}
     </div>
     {''.join(cards)}
-    <p class="lede">PNG copies sit next to each SVG. Regenerate with
-      <code>bin/render-trend-graphs.py</code>.</p>
+    <p class="lede">PNG copies sit next to each SVG, and
+      <a href="index.webp">index.webp</a> combines the full page as a single image.
+      Regenerate with <code>bin/render-trend-graphs.py</code>.</p>
   </main>
 </body>
 </html>
 """
     path = out / "index.html"
     path.write_text(html, encoding="utf-8")
+    return path
+
+
+def load_font(size: int, *, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Load DejaVu Sans bundled with matplotlib, falling back to Pillow's default."""
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    ttf = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / name
+    if ttf.is_file():
+        return ImageFont.truetype(str(ttf), size=size)
+    return ImageFont.load_default()
+
+
+def wrap_text(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    max_width: int,
+) -> list[str]:
+    """Word-wrap text to fit within max_width pixels."""
+    lines: list[str] = []
+    for paragraph in text.splitlines() or [""]:
+        words = paragraph.split()
+        if not words:
+            lines.append("")
+            continue
+        current = words[0]
+        for word in words[1:]:
+            candidate = f"{current} {word}"
+            if draw.textlength(candidate, font=font) <= max_width:
+                current = candidate
+            else:
+                lines.append(current)
+                current = word
+        lines.append(current)
+    return lines
+
+
+def draw_lines(
+    draw: ImageDraw.ImageDraw,
+    pos: tuple[int, int],
+    lines: list[str],
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    fill: str,
+    line_height: int,
+) -> int:
+    """Draw wrapped lines and return the y coordinate after the last line."""
+    x, y = pos
+    for line in lines:
+        draw.text((x, y), line, font=font, fill=fill)
+        y += line_height
+    return y
+
+
+def paste_rounded(
+    canvas: Image.Image, img: Image.Image, pos: tuple[int, int], radius: int
+) -> None:
+    """Paste an RGB image onto canvas with rounded corners."""
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, img.width - 1, img.height - 1), radius=radius, fill=255
+    )
+    canvas.paste(img, pos, mask)
+
+
+def write_webp(
+    out: Path, generated: list[tuple[str, str, str]], story: dict
+) -> Path:
+    """Render the full summary page (header, stats, and all charts) as a solid WebP."""
+    canvas_w = 1600
+    x_pad = 48
+    y_pad = 48
+    content_w = canvas_w - 2 * x_pad
+
+    f_h1 = load_font(26, bold=True)
+    f_lede = load_font(19)
+    f_stat_val = load_font(28, bold=True)
+    f_stat_lbl = load_font(17)
+    f_title = load_font(21, bold=True)
+    f_cap = load_font(18)
+
+    probe = ImageDraw.Draw(Image.new("RGB", (1, 1), BG))
+    lede_lines = wrap_text(probe, lede_text(story), f_lede, min(1020, content_w))
+
+    stat_gap = 18
+    stat_cols = 4
+    stat_w = (content_w - stat_gap * (stat_cols - 1)) // stat_cols
+    stat_pad = 20
+    stat_inner_w = stat_w - 2 * stat_pad
+    stat_layouts = []
+    for value, label in stat_cards(story):
+        v_lines = wrap_text(probe, value, f_stat_val, stat_inner_w)
+        l_lines = wrap_text(probe, label, f_stat_lbl, stat_inner_w)
+        h = stat_pad * 2 + len(v_lines) * 34 + 6 + len(l_lines) * 23
+        stat_layouts.append((v_lines, l_lines, h))
+    stat_row_h = max(h for _, _, h in stat_layouts)
+
+    fig_pad = 22
+    fig_inner_w = content_w - 2 * fig_pad
+    fig_gap = 28
+    figures = []
+    for stem, title, caption in generated:
+        with Image.open(out / f"{stem}.png") as raw:
+            rgb = raw.convert("RGB")
+            chart_h = round(rgb.height * fig_inner_w / rgb.width)
+            chart = rgb.resize((fig_inner_w, chart_h), Image.Resampling.LANCZOS)
+        t_lines = wrap_text(probe, title, f_title, fig_inner_w)
+        c_lines = wrap_text(probe, caption, f_cap, fig_inner_w)
+        card_h = (
+            fig_pad * 2
+            + chart_h
+            + 18
+            + len(t_lines) * 28
+            + 6
+            + len(c_lines) * 26
+        )
+        figures.append((chart, t_lines, c_lines, card_h))
+
+    footer_text = "Generated by bin/render-trend-graphs.py · GluChron"
+    total_h = (
+        y_pad
+        + 36  # h1
+        + 14
+        + len(lede_lines) * 28
+        + 26
+        + stat_row_h
+        + 28
+        + sum(h for _, _, _, h in figures)
+        + fig_gap * max(0, len(figures) - 1)
+        + 24
+        + 26  # footer
+        + y_pad
+    )
+
+    canvas = Image.new("RGB", (canvas_w, total_h), BG)
+    draw = ImageDraw.Draw(canvas)
+
+    y = y_pad
+    draw.text((x_pad, y), "MY GLUCHRON", font=f_h1, fill=INK)
+    y += 36 + 14
+    y = draw_lines(draw, (x_pad, y), lede_lines, f_lede, MUTED, 28)
+    y += 26
+
+    for idx, (v_lines, l_lines, _) in enumerate(stat_layouts):
+        sx = x_pad + idx * (stat_w + stat_gap)
+        draw.rounded_rectangle(
+            (sx, y, sx + stat_w, y + stat_row_h),
+            radius=12,
+            fill=PANEL,
+            outline=LINE,
+            width=1,
+        )
+        sy = draw_lines(
+            draw, (sx + stat_pad, y + stat_pad), v_lines, f_stat_val, GREEN, 34
+        )
+        draw_lines(draw, (sx + stat_pad, sy + 6), l_lines, f_stat_lbl, MUTED, 23)
+    y += stat_row_h + 28
+
+    for chart, t_lines, c_lines, card_h in figures:
+        draw.rounded_rectangle(
+            (x_pad, y, x_pad + content_w, y + card_h),
+            radius=14,
+            fill=PANEL,
+            outline=LINE,
+            width=1,
+        )
+        paste_rounded(canvas, chart, (x_pad + fig_pad, y + fig_pad), radius=10)
+        ty = y + fig_pad + chart.height + 18
+        ty = draw_lines(draw, (x_pad + fig_pad, ty), t_lines, f_title, INK, 28)
+        draw_lines(draw, (x_pad + fig_pad, ty + 6), c_lines, f_cap, MUTED, 26)
+        y += card_h + fig_gap
+
+    draw.text((x_pad, y - fig_gap + 24), footer_text, font=f_cap, fill=MUTED)
+
+    path = out / "index.webp"
+    canvas.save(path, format="WEBP", quality=90, method=6)
     return path
 
 
@@ -1092,43 +1280,40 @@ def main() -> None:
     written += plot_gmi(daily, story, args.out)
 
     window = fmt_span(story["first"]["date"], story["last"]["date"])
-    index = write_index(
-        args.out,
-        [
-            (
-                "00-thirty-day-change",
-                f"The change, {window}",
-                "Daily mean and overnight median on top; stacked time-in-range below. GMI uses 3.31 + 0.02392 × mean.",
-            ),
-            (
-                "01-daily-mean-overnight",
-                "Daily mean, median, and overnight floor",
-                mean_caption(story),
-            ),
-            (
-                "02-time-in-range",
-                "Time in range by day",
-                tir_caption(story),
-            ),
-            (
-                "03-glucose-trace",
-                "Five-minute overview trace",
-                trace_caption(story),
-            ),
-            (
-                "04-early-vs-recent-clock",
-                "Clock-day early versus recent",
-                clock_caption(story),
-            ),
-            (
-                "05-gmi-trend",
-                "Estimated GMI and time below 70",
-                gmi_caption(story),
-            ),
-        ],
-        story,
-    )
-    written.append(index)
+    cards = [
+        (
+            "00-thirty-day-change",
+            f"The change, {window}",
+            "Daily mean and overnight median on top; stacked time-in-range below. GMI uses 3.31 + 0.02392 × mean.",
+        ),
+        (
+            "01-daily-mean-overnight",
+            "Daily mean, median, and overnight floor",
+            mean_caption(story),
+        ),
+        (
+            "02-time-in-range",
+            "Time in range by day",
+            tir_caption(story),
+        ),
+        (
+            "03-glucose-trace",
+            "Five-minute overview trace",
+            trace_caption(story),
+        ),
+        (
+            "04-early-vs-recent-clock",
+            "Clock-day early versus recent",
+            clock_caption(story),
+        ),
+        (
+            "05-gmi-trend",
+            "Estimated GMI and time below 70",
+            gmi_caption(story),
+        ),
+    ]
+    written.append(write_index(args.out, cards, story))
+    written.append(write_webp(args.out, cards, story))
     for path in written:
         print(path)
 
