@@ -139,6 +139,27 @@ def gmi(mean_mgdl: float) -> float:
     return 3.31 + 0.02392 * mean_mgdl
 
 
+def trailing_gmi(daily: list[dict], end_index: int, days: int) -> float:
+    """GMI from every stored reading in the trailing calendar-day window."""
+    end = daily[end_index]["date"]
+    start = end - timedelta(days=days)
+    window = [row for row in daily[: end_index + 1] if row["date"] > start]
+    count = sum(row["n"] for row in window)
+    if not count:
+        return math.nan
+    mean = sum(row["mean"] * row["n"] for row in window) / count
+    return gmi(mean)
+
+
+def trailing_gmi_series(daily: list[dict], days: int) -> list[float]:
+    """Trailing GMI by day, blank until a full `days` of history exists."""
+    first_full_day = daily[0]["date"] + timedelta(days=days - 1)
+    return [
+        trailing_gmi(daily, index, days) if row["date"] >= first_full_day else math.nan
+        for index, row in enumerate(daily)
+    ]
+
+
 def daily_stats(readings: dict[datetime, float], offset: timedelta) -> list[dict]:
     # Day buckets follow the dense CSV's UTC calendar rows so the graphs
     # match the printed trend report. Overnight still uses local 02:00–06:00.
@@ -163,7 +184,6 @@ def daily_stats(readings: dict[datetime, float], offset: timedelta) -> list[dict
                 "date": day,
                 "dt": datetime(day.year, day.month, day.day),
                 "n": n,
-                "coverage": n / 1440 * 100,
                 "mean": mean,
                 "median": statistics.median(values),
                 "overnight": statistics.median(overnight) if overnight else math.nan,
@@ -289,14 +309,12 @@ def build_story(
 ) -> dict:
     first = daily[0]
     last = daily[-1]
-    full = [row for row in daily if row["coverage"] >= 70]
-    anchor = full[-1] if full else last
-    partial = last if last["date"] != anchor["date"] and last["coverage"] < 70 else None
+    anchor = last
     early = [row for row in daily if row["date"] <= first["date"] + timedelta(days=6)]
     recent = [
         row
         for row in daily
-        if anchor["date"] - timedelta(days=6) <= row["date"] <= anchor["date"]
+        if last["date"] - timedelta(days=6) <= row["date"] <= last["date"]
     ]
     hypo_days = [row for row in daily if row["tbr"] > 0]
     controlled = next(
@@ -308,19 +326,15 @@ def build_story(
         later = [
             row
             for row in daily
-            if row["date"] > controlled["date"]
-            and row["coverage"] >= 50
-            and row["mean"] >= 220
+            if row["date"] > controlled["date"] and row["mean"] >= 220
         ]
         if later:
             rebound = max(later, key=lambda row: row["mean"])
-    live = next((row for row in daily if row["coverage"] >= 30), first)
     nadir_ts, nadir = min(readings.items(), key=lambda item: item[1])
     return {
         "first": first,
         "last": last,
         "anchor": anchor,
-        "partial": partial,
         "early": early,
         "recent": recent,
         "high": longest_run(readings, RANGE_HI),
@@ -330,23 +344,19 @@ def build_story(
         "peak": max(readings.values()),
         "hypo_days": hypo_days,
         "rebound": rebound,
-        "live": live,
         "last_ts": max(readings),
         "offset": offset,
         "tz_hours": tz_hours,
         "inclusive_days": (last["date"] - first["date"]).days + 1,
+        "gmi90": trailing_gmi(daily, len(daily) - 1, 90),
+        "gmi7": trailing_gmi(daily, len(daily) - 1, 7),
     }
 
 
 def period_note(story: dict) -> str:
-    note = (
+    return (
         f"UTC days from glucose.csv · overnight 02:00–06:00 local UTC+{story['tz_hours']:g}"
     )
-    partial = story["partial"]
-    if partial is not None:
-        end = story["last_ts"] + story["offset"]
-        note += f" · {fmt_day(partial['date'])} is partial through {end:%H:%M} local"
-    return note
 
 
 def endpoint_phrase(story: dict) -> str:
@@ -399,11 +409,11 @@ def plot_daily_mean(daily: list[dict], story: dict, out: Path) -> list[Path]:
     )
 
     first = daily[0]
-    last_full = next(d for d in reversed(daily) if d["coverage"] >= 70)
+    last = daily[-1]
     ax.text(
         0.015,
         0.96,
-        f"{first['date']:%-d %b}  mean {first['mean']:.0f}  GMI {gmi(first['mean']):.1f}%",
+        f"{first['date']:%-d %b}  mean {first['mean']:.0f}",
         transform=ax.transAxes,
         va="top",
         fontsize=9,
@@ -412,7 +422,7 @@ def plot_daily_mean(daily: list[dict], story: dict, out: Path) -> list[Path]:
     ax.text(
         0.38,
         0.96,
-        f"{fmt_day(last_full['date'])}  mean {last_full['mean']:.0f}  GMI {gmi(last_full['mean']):.1f}%",
+        f"{fmt_day(last['date'])}  mean {last['mean']:.0f}",
         transform=ax.transAxes,
         ha="left",
         va="top",
@@ -509,7 +519,7 @@ def plot_time_in_range(daily: list[dict], story: dict, out: Path) -> list[Path]:
     fig.text(
         0.01,
         0.01,
-        "Percent of available samples that day · early LibreLink days are ~15-minute historic samples",
+        "Percent of available samples that day.",
         color=MUTED,
         fontsize=8,
     )
@@ -652,7 +662,7 @@ def plot_clock(readings: dict[datetime, float], offset: timedelta, story: dict, 
     fig.text(
         0.01,
         0.01,
-        f"Median and IQR of samples in each local hour · {early_label} is sparse LibreLink history",
+        "Median and IQR of samples in each local hour.",
         color=MUTED,
         fontsize=8,
     )
@@ -667,23 +677,21 @@ def plot_gmi(daily: list[dict], story: dict, out: Path) -> list[Path]:
     xs = [d["dt"] for d in daily]
     means = [d["mean"] for d in daily]
     gmis = [gmi(mean) for mean in means]
+    gmi7 = trailing_gmi_series(daily, 7)
+    gmi90 = trailing_gmi_series(daily, 90)
 
     # GMI is the lab-A1c equivalent of the mean; sub-7% is the usual goal.
     ax1.axhspan(4.0, 7.0, color=GREEN, alpha=0.10, zorder=0)
     ax1.axhline(7.0, color=GREEN, lw=1.0, ls="--", alpha=0.8)
-    ax1.plot(xs, gmis, color=MUTED, lw=1.0, marker="o", ms=3, alpha=0.55, label="Daily GMI")
-    roll = []
-    for i in range(len(means)):
-        lo = max(0, i - 3)
-        hi = min(len(means), i + 4)
-        roll.append(gmi(statistics.fmean(means[lo:hi])))
-    ax1.plot(xs, roll, color=INK, lw=2.6, label="7-day GMI")
-    ax1.set_ylim(4.0, max(12.0, max(gmis) + 0.6))
+    ax1.plot(xs, gmis, color=MUTED, lw=1.0, marker="o", ms=3, alpha=0.45, label="Daily GMI")
+    ax1.plot(xs, gmi7, color=ORANGE, lw=1.8, label="7-day GMI (trailing)")
+    ax1.plot(xs, gmi90, color=INK, lw=2.8, label="90-day GMI (trailing)")
+    finite = [value for value in gmis + gmi7 + gmi90 if math.isfinite(value)]
+    ax1.set_ylim(4.0, max(12.0, max(finite) + 0.6))
     ax1.set_xlim(xs[0] - timedelta(hours=12), xs[-1] + timedelta(hours=18))
     ax1.set_ylabel("GMI / A1c estimate (%)")
     ax1.set_title(
-        f"Estimated GMI {gmi(story['first']['mean']):.1f}% to "
-        f"{gmi(story['anchor']['mean']):.1f}%"
+        f"GMI: 90-day {story['gmi90']:.1f}% · 7-day {story['gmi7']:.1f}%"
     )
     ax1.grid(True, axis="y")
     ax1.legend(loc="upper right", framealpha=0.95)
@@ -715,7 +723,7 @@ def plot_gmi(daily: list[dict], story: dict, out: Path) -> list[Path]:
         0.01,
         0.01,
         period_note(story)
-        + " · GMI = 3.31 + 0.02392 × daily mean · lower panel is hypoglycemia risk",
+        + " · GMI = 3.31 + 0.02392 × mean glucose · 90-day and 7-day lines are trailing · lower panel is hypoglycemia risk",
         color=MUTED,
         fontsize=8,
     )
@@ -746,11 +754,11 @@ def plot_story(daily: list[dict], story: dict, out: Path) -> list[Path]:
     ax1.legend(loc="upper right", framealpha=0.95)
 
     first = daily[0]
-    last_full = next(d for d in reversed(daily) if d["coverage"] >= 70)
+    last = daily[-1]
     ax1.text(
         0.015,
         0.94,
-        f"{first['date']:%-d %b}  GMI {gmi(first['mean']):.1f}%",
+        f"{first['date']:%-d %b}  mean {first['mean']:.0f}",
         transform=ax1.transAxes,
         color=BAD,
         fontsize=10,
@@ -759,7 +767,7 @@ def plot_story(daily: list[dict], story: dict, out: Path) -> list[Path]:
     ax1.text(
         0.42,
         0.93,
-        f"{fmt_day(last_full['date'])}  GMI {gmi(last_full['mean']):.1f}%",
+        f"{fmt_day(last['date'])}  mean {last['mean']:.0f}",
         transform=ax1.transAxes,
         color=GREEN,
         fontsize=10,
@@ -811,19 +819,13 @@ def plot_story(daily: list[dict], story: dict, out: Path) -> list[Path]:
 def lede_text(story: dict) -> str:
     first = story["first"]["date"]
     last = story["last"]["date"]
-    live = story["live"]["date"]
-    partial = ""
-    if story["partial"] is not None:
-        end = story["last_ts"] + story["offset"]
-        partial = f" {fmt_day(story['partial']['date'])} is partial, through {end:%H:%M} local."
     return (
         f"{first.day} {first.strftime('%B')} through {last.day} {last.strftime('%B %Y')}. "
         "Dense minute-grid from glucose.csv, "
         f"local time UTC+{story['tz_hours']:g}. "
         "Daily bars use UTC calendar days. Overnight medians use 02:00–06:00 local. "
-        f"Early days are sparse LibreLink samples; denser readings begin {live.day} {live.strftime('%B')}. "
-        "No glucose-lowering medication."
-        f"{partial}"
+        f"GMI uses trailing 90-day and 7-day windows: {story['gmi90']:.1f}% and "
+        f"{story['gmi7']:.1f}%. No glucose-lowering medication."
     )
 
 
@@ -862,8 +864,8 @@ def stat_cards(story: dict) -> list[tuple[str, str]]:
             f"daily mean, {fmt_day(first['date'])} → {fmt_day(anchor['date'])}",
         ),
         (
-            f"{gmi(first['mean']):.1f}% → {gmi(anchor['mean']):.1f}%",
-            "GMI from those daily means",
+            f"90-day {story['gmi90']:.1f}%",
+            f"GMI · 7-day {story['gmi7']:.1f}%",
         ),
         (under, under_label),
         (streak, streak_label),
@@ -900,9 +902,8 @@ def mean_caption(story: dict) -> str:
             f"{group_dates([row['date'] for row in story['hypo_days']])}. "
             f"The lowest value is {story['nadir']:.0f}."
         )
-    anchor = story["anchor"]
     parts.append(
-        f"Endpoint stats use the last day with at least 70% of minutes filled, {fmt_day(anchor['date'])}."
+        f"Endpoint stats use the latest day, {fmt_day(story['last']['date'])}."
     )
     return " ".join(parts)
 
@@ -941,17 +942,17 @@ def clock_caption(story: dict) -> str:
     recent = fmt_span(story["recent"][0]["date"], story["recent"][-1]["date"])
     return (
         f"Hour-of-day median and IQR for {early} versus {recent}. "
-        f"{early} is sparse LibreLink history; {recent} is the latest week of filled days."
+        f"{early} is the early period; {recent} is the latest week."
     )
 
 
 def gmi_caption(story: dict) -> str:
-    first = gmi(story["first"]["mean"])
-    anchor = gmi(story["anchor"]["mean"])
     parts = [
-        f"Estimated GMI fell from {first:.1f}% to {anchor:.1f}%. "
-        "GMI is the lab-A1c equivalent of the daily mean (3.31 + 0.02392 × mean); "
-        "sub-7% is the usual goal."
+        f"Trailing 90-day GMI is {story['gmi90']:.1f}% and trailing 7-day GMI is "
+        f"{story['gmi7']:.1f}%. The 90-day figure is the clinically meaningful one; "
+        "the 7-day line shows the recent direction. "
+        "GMI is the lab-A1c equivalent of mean glucose (3.31 + 0.02392 × mean); "
+        "sub-7% is the usual goal. The 90-day line appears once 90 days of history exist."
     ]
     if story["hypo_days"]:
         parts.append(
@@ -1284,7 +1285,7 @@ def main() -> None:
         (
             "00-thirty-day-change",
             f"The change, {window}",
-            "Daily mean and overnight median on top; stacked time-in-range below. GMI uses 3.31 + 0.02392 × mean.",
+            "Daily mean and overnight median on top; stacked time-in-range below.",
         ),
         (
             "01-daily-mean-overnight",
@@ -1308,7 +1309,7 @@ def main() -> None:
         ),
         (
             "05-gmi-trend",
-            "Estimated GMI and time below 70",
+            "90-day and 7-day GMI; time below 70",
             gmi_caption(story),
         ),
     ]
