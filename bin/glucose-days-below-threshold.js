@@ -15,7 +15,7 @@
  * Blank cells are missing readings, not low readings.
  *
  * Known artifacts excluded from the report:
- *   2026-10-28: sensor knocked off and replaced.
+ *   2026-10-28 19:02 local: sensor knocked off and malfunctioned (98 mg/dL).
  *   2026-11-08 00:07-00:22 local: ER blood-pressure cuff artifact.
  */
 
@@ -29,10 +29,16 @@ const OFFSET_AFTER_MINUTES = -5 * 60;   // UTC-5
 const BLOCK = '█'.repeat(8);
 
 // Local dates to omit entirely (entire day has no valid readings).
-const EXCLUDED_DATES = new Set(['2026-10-28']);
+const EXCLUDED_DATES = new Set();
 
 // Local-time artifact windows to discount, in inclusive minutes of day.
 const EXCLUDED_LOCAL_RANGES = [
+    {
+        date: '2026-10-28',
+        startMinute: 19 * 60 + 2,
+        endMinute: 19 * 60 + 2,
+        reason: 'sensor knocked off and malfunctioned (98 mg/dL)',
+    },
     {
         date: '2026-11-08',
         startMinute: 7,
