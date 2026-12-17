@@ -48,12 +48,13 @@ const EXCLUDED_LOCAL_RANGES = [
 ];
 
 function usage() {
-    console.log('Usage: node bin/glucose-days-below-threshold.js [FILE.csv] [--threshold=N]');
+    console.log('Usage: node bin/glucose-days-below-threshold.js [FILE.csv] [THRESHOLD] [--threshold=N]');
 }
 
 function parseArguments(argv) {
     let filename = DEFAULT_FILE;
     let threshold = DEFAULT_THRESHOLD;
+    let positionalCount = 0;
 
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -76,7 +77,18 @@ function parseArguments(argv) {
             throw new Error(`Unknown option: ${arg}`);
         }
 
-        filename = arg;
+        if (positionalCount === 0) {
+            filename = arg;
+        } else if (positionalCount === 1) {
+            const value = Number(arg);
+            if (!Number.isFinite(value)) {
+                throw new Error(`Invalid threshold: ${arg}`);
+            }
+            threshold = value;
+        } else {
+            throw new Error(`Unexpected argument: ${arg}`);
+        }
+        positionalCount++;
     }
 
     return { filename, threshold };
