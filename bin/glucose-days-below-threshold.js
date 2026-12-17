@@ -13,6 +13,10 @@
  * one recorded reading is below it. Each reading occupies one minute column, so
  * the minutes-below count is the number of below-threshold readings that day.
  * Blank cells are missing readings, not low readings.
+ *
+ * Known artifacts excluded from the report:
+ *   2026-10-28: sensor knocked off and replaced.
+ *   2026-11-08 00:07-00:22 local: ER blood-pressure cuff artifact.
  */
 
 const fs = require('fs');
@@ -23,6 +27,19 @@ const CUTOFF_UTC_DATE = '2026-10-28';
 const OFFSET_BEFORE_MINUTES = 3 * 60;   // UTC+3
 const OFFSET_AFTER_MINUTES = -5 * 60;   // UTC-5
 const BLOCK = '█'.repeat(8);
+
+// Local dates to omit entirely (entire day has no valid readings).
+const EXCLUDED_DATES = new Set(['2026-10-28']);
+
+// Local-time artifact windows to discount, in inclusive minutes of day.
+const EXCLUDED_LOCAL_RANGES = [
+    {
+        date: '2026-11-08',
+        startMinute: 7,
+        endMinute: 22,
+        reason: 'ER blood-pressure cuff artifact (122 -> 91 -> 138)',
+    },
+];
 
 function usage() {
     console.log('Usage: node bin/glucose-days-below-threshold.js [FILE.csv] [--threshold=N]');
@@ -59,7 +76,7 @@ function parseArguments(argv) {
     return { filename, threshold };
 }
 
-function localDateForReading(utcDate, minute) {
+function localDateTimeForReading(utcDate, minute) {
     const year = Number(utcDate.slice(0, 4));
     const month = Number(utcDate.slice(4, 6));
     const day = Number(utcDate.slice(6, 8));
@@ -70,7 +87,23 @@ function localDateForReading(utcDate, minute) {
         utcIsoDate <= CUTOFF_UTC_DATE ? OFFSET_BEFORE_MINUTES : OFFSET_AFTER_MINUTES;
 
     timestamp += offsetMinutes * 60 * 1000;
-    return new Date(timestamp).toISOString().slice(0, 10);
+    const local = new Date(timestamp);
+
+    return {
+        date: local.toISOString().slice(0, 10),
+        minuteOfDay: local.getUTCHours() * 60 + local.getUTCMinutes(),
+    };
+}
+
+function isExcluded(localDate, minuteOfDay) {
+    if (EXCLUDED_DATES.has(localDate)) return true;
+
+    return EXCLUDED_LOCAL_RANGES.some(
+        (range) =>
+            range.date === localDate
+            && minuteOfDay >= range.startMinute
+            && minuteOfDay <= range.endMinute
+    );
 }
 
 function summarize(filename, threshold) {
@@ -93,7 +126,10 @@ function summarize(filename, threshold) {
             const value = Number(raw);
             if (!Number.isFinite(value)) continue;
 
-            const localDate = localDateForReading(utcDate, minute);
+            const { date: localDate, minuteOfDay } =
+                localDateTimeForReading(utcDate, minute);
+            if (isExcluded(localDate, minuteOfDay)) continue;
+
             let entry = days.get(localDate);
 
             if (!entry) {
