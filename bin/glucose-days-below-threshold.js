@@ -15,11 +15,9 @@
  * interpolated, and nothing is extrapolated before the first or after the last
  * observation. Blank cells are missing readings, not low readings.
  *
- * A day is marked "100% >= threshold" when the day is fully covered by
- * observations (or supported interpolation between observations) and no
- * observed or supported interpolated time is below the threshold. Days with
- * missing observation coverage are left unmarked in that column because the
- * missing time cannot prove the reading stayed at or above the threshold.
+ * A day is marked "100% >= threshold" when no observed reading or supported
+ * interpolated time is below the threshold. Missing observation coverage does
+ * not clear that mark; it only means no below-threshold time was observed.
  * A day is marked "went below" when a recorded reading is below the threshold
  * or observed or supported interpolated time below it is greater than zero.
  * Minutes are rounded for display only after the day's durations have been
@@ -336,7 +334,7 @@ function summarize(filename, threshold, maxGapMinutes = DEFAULT_MAX_GAP_MINUTES)
             const anyBelow = entry.observedBelow || entry.belowMinutes > 1e-9;
             return {
                 date,
-                allAtOrAbove: complete && !anyBelow,
+                allAtOrAbove: !anyBelow,
                 anyBelow,
                 minutesBelow: entry.belowMinutes,
                 complete,

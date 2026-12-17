@@ -130,7 +130,19 @@ try {
         const file = writeFixture(dir, 'math.csv', rows);
         const day = rowForDay(summarize(file, 150), '2026-12-01');
         assertClose(day.minutesBelow, 7.5, '00:00 160 -> 00:15 140 below 150');
-        assert(!day.allAtOrAbove, 'incomplete mathematical fixture must not claim 100% above');
+        assert(!day.allAtOrAbove, 'fixture with interpolated below time must not claim 100% above');
+    }
+
+    // 4b. Sparse coverage with no below-threshold time still counts as 100% above.
+    {
+        const rows = new Map();
+        setReading(rows, '2026-12-01', 6, 160);
+        const file = writeFixture(dir, 'sparse-above.csv', rows);
+        const day = rowForDay(summarize(file, 150), '2026-12-01');
+        assertClose(day.minutesBelow, 0, 'sparse above fixture below minutes');
+        assert(!day.complete, 'sparse above fixture should have incomplete coverage');
+        assert(day.allAtOrAbove, 'sparse above fixture should be marked 100% above');
+        assert(!day.anyBelow, 'sparse above fixture should not be marked below');
     }
 
     // 5. Missing observations and long gaps.
@@ -143,7 +155,7 @@ try {
         const day = rowForDay(summarize(file, 150), '2026-12-01');
         assertClose(day.minutesBelow, 7.5, 'long gap must not be interpolated');
         assert(day.anyBelow, 'observed/interpolated below time should mark went below');
-        assert(!day.allAtOrAbove, 'incomplete day must not claim 100% above');
+        assert(!day.allAtOrAbove, 'day with below time must not claim 100% above');
     }
     {
         const rows = new Map();
