@@ -256,11 +256,11 @@ def date_ticks(ax, daily: list[dict]) -> None:
 def longest_run(
     readings: dict[datetime, float], threshold: float, *, above: bool = True
 ) -> dict | None:
-    """Longest run strictly above (or below) threshold. Gaps over 20 minutes break the run."""
+    """Longest run above (or at-or-below) threshold. Gaps over 20 minutes break the run."""
     best: dict | None = None
 
     def keep(value: float) -> bool:
-        return value > threshold if above else value < threshold
+        return value > threshold if above else value <= threshold
 
     def consider(start: datetime | None, end: datetime | None, low: float, high: float) -> None:
         nonlocal best
@@ -851,11 +851,11 @@ def stat_cards(story: dict) -> list[tuple[str, str]]:
         )
     if low is None:
         under = "—"
-        under_label = "longest streak under 180"
+        under_label = "longest streak ≤180"
     else:
         under = fmt_duration(low["minutes"])
         under_label = (
-            "longest streak under 180, "
+            "longest streak ≤180, "
             + fmt_span(low["start"].date(), low["end"].date())
         )
     return [
