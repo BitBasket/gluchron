@@ -256,7 +256,7 @@ def date_ticks(ax, daily: list[dict]) -> None:
 def longest_run(
     readings: dict[datetime, float], threshold: float, *, above: bool = True
 ) -> dict | None:
-    """Longest run above (or at-or-below) threshold. Gaps over 20 minutes break the run."""
+    """Longest run above (or at-or-below) threshold. Breaks only when a reading leaves the range."""
     best: dict | None = None
 
     def keep(value: float) -> bool:
@@ -271,33 +271,21 @@ def longest_run(
         if best is None or rec["minutes"] > best["minutes"]:
             best = rec
 
-    def scan(block: list[tuple[datetime, float]]) -> None:
-        start = end = None
-        low = high = 0.0
-        for ts, value in block:
-            if keep(value):
-                if start is None:
-                    start = ts
-                    low = high = value
-                else:
-                    low = min(low, value)
-                    high = max(high, value)
-                end = ts
-            else:
-                consider(start, end, low, high)
-                start = end = None
-        consider(start, end, low, high)
-
-    block: list[tuple[datetime, float]] = []
-    prev: datetime | None = None
+    start = end = None
+    low = high = 0.0
     for ts, value in sorted(readings.items()):
-        if prev is not None and ts - prev > timedelta(minutes=20) and block:
-            scan(block)
-            block = []
-        block.append((ts, value))
-        prev = ts
-    if block:
-        scan(block)
+        if keep(value):
+            if start is None:
+                start = ts
+                low = high = value
+            else:
+                low = min(low, value)
+                high = max(high, value)
+            end = ts
+        else:
+            consider(start, end, low, high)
+            start = end = None
+    consider(start, end, low, high)
     return best
 
 
